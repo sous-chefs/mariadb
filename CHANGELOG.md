@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 Standardise files with files in sous-chefs/repo-management
 Standardise files with files in sous-chefs/repo-management
 
+## [6.2.6](https://github.com/sous-chefs/mariadb/compare/v6.2.5...v6.2.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* verify the MariaDB signing key and refresh APT on Debian 13 ([b1d00da](https://github.com/sous-chefs/mariadb/commit/b1d00dae2554bd40fa6b26eb379bd218a5e1e001)), refs [#414](https://github.com/sous-chefs/mariadb/issues/414)
+
 ## [6.2.5](https://github.com/sous-chefs/mariadb/compare/v6.2.4...v6.2.5) (2026-12-21)
 
 
