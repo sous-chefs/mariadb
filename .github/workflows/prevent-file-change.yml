@@ -12,7 +12,5 @@ name: prevent-file-change
 jobs:
   prevent-file-change:
     permissions:
-      pull-requests: write
-    uses: sous-chefs/.github/.github/workflows/prevent-file-change.yml@main
-    secrets:
-      token: ${{ secrets.GITHUB_TOKEN }}
+      pull-requests: read
+    uses: sous-chefs/.github/.github/workflows/prevent-file-change.yml@v9.0.3
