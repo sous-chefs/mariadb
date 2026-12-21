@@ -14,6 +14,11 @@ Name                | Types             | Description                           
 `apt_gpg_keyserver` | String            | The key server url in which grab the gpg key                  | `keyserver.ubuntu.com`                       | no
 `apt_repository_uri`| String            | The repository url                                            | `http://mariadb.mirrors.ovh.net/MariaDB/repo`| no
 
+On Debian 13 and later, the default configuration downloads the MariaDB signing
+key directly and checks its SHA-256 digest. APT uses the ASCII key only for this
+repository. Specifying a custom key, keyserver or key proxy keeps the existing
+key import behaviour.
+
 ## Examples
 
 To install '10.3' version:

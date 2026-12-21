@@ -60,21 +60,54 @@ action :add do
     end
 
   when 'debian'
-    apt_update
-    package 'apt-transport-https'
+    use_vendor_key = platform?('debian') && node['platform_version'].to_i >= 13 &&
+                     !new_resource.property_is_set?(:apt_gpg_key) && !new_resource.property_is_set?(:apt_gpg_keyserver) &&
+                     !new_resource.apt_key_proxy
+    unless use_vendor_key
+      apt_update
+      package 'apt-transport-https'
+    end
     package 'dirmngr' if (platform?('ubuntu') && node['platform_version'].to_i >= 9) || (platform?('ubuntu') && node['platform_version'].to_i >= 18)
 
     directory '/etc/apt/keyrings' do
       mode '0755'
     end
 
-    apt_repository 'mariadb_org_repository' do
-      uri          "#{new_resource.apt_repository_uri}/#{new_resource.version}/#{node['platform']}"
-      components   ['main']
-      keyserver new_resource.apt_gpg_keyserver
-      key new_resource.apt_gpg_key
-      key_proxy new_resource.apt_key_proxy
-      cache_rebuild true
+    repo_uri = "#{new_resource.apt_repository_uri}/#{new_resource.version}/#{node['platform']}"
+    key_path = '/etc/apt/keyrings/mariadb_org_repository.asc'
+    if use_vendor_key
+      signing_key = remote_file key_path do
+        source 'https://mariadb.org/mariadb_release_signing_key.pgp'
+        checksum '00adb387f4c12e8982cfc28165d225695621494354cd58108c6845063bfb74b5'
+        mode '0644'
+      end
+    end
+
+    repository = apt_repository 'mariadb_org_repository' do
+      uri repo_uri
+      components ['main']
+      if use_vendor_key
+        signed_by key_path
+        cache_rebuild false
+      else
+        keyserver new_resource.apt_gpg_keyserver
+        key new_resource.apt_gpg_key
+        key_proxy new_resource.apt_key_proxy
+        cache_rebuild true
+      end
+    end
+
+    if use_vendor_key
+      # apt_repository ignores refresh failures. Retry if the vendor index is missing.
+      execute 'refresh MariaDB package indexes' do
+        command 'apt-get -q --error-on=any update'
+        default_env true
+        only_if do
+          signing_key.updated_by_last_action? || repository.updated_by_last_action? ||
+            !shell_out('apt-cache', 'policy', 'mariadb-client').stdout.include?(repo_uri)
+        end
+      end
+      apt_update
     end
   else
     raise "The platform_family '#{node['platform_family']}' or platform '#{node['platform']}' is not supported by the mariadb_repository resource. If you believe this platform can/should be supported by this resource please file and issue or open a pull request at https://github.com/sous-chefs/mariadb"
