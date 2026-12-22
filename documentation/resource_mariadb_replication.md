@@ -28,7 +28,7 @@ Name                                   | Types             | Description        
 `master_use_gtid`                      | String            |                                                               | `No`                                      | no
 `master_host`                          | String            |                                                               |                                           | yes
 `master_user`                          | String            |                                                               |                                           | yes
-`master_connect_retry`                 | String            |                                                               |                                           | no
+`master_connect_retry`                 | String, Integer   | Positive retry interval in seconds                            | Server setting                            | no
 `master_log_pos`                       | Integer           |                                                               |                                           | no
 `master_log_file`                      | String            |                                                               |                                           | no
 
@@ -58,6 +58,12 @@ end
 ```
 
 By default, resource doesn't change master if slave is running. If you want to let resource change slave settings for replication channel while slave is running use `change_master_while_running` property. When it's set to `true` slave settings will be changed
-if either one of `master_host`, `master_port`, `master_user`, `master_password` and `master_use_gtid` was changed.
+if either one of `master_host`, `master_port`, `master_user`, `master_password`, `master_use_gtid` or `master_connect_retry` changes.
 
 Changes of only `master_log_file` and/or `master_log_pos` don't affect server if slave is already configured.
+
+A retry interval change alone preserves the current replication coordinates.
+For GTID replication, use MariaDB 10.0.2 or newer. Older servers require binary log coordinates.
+
+A failed status query stops convergence. If only one replication thread runs or the I/O thread is connecting,
+Chef warns with both thread states and treats the channel as active to avoid reconfiguring it by default.
