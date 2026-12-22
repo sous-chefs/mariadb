@@ -74,6 +74,14 @@ mariadb_database 'databass' do
   password 'gsql'
 end
 
+mariadb_database 'create reporting table' do
+  password 'gsql'
+  query_database 'databass'
+  query_timeout 60
+  sql 'CREATE TABLE IF NOT EXISTS reporting (id INT)'
+  action :query
+end
+
 mariadb_database 'datatrout' do
   action :drop
   password 'gsql'

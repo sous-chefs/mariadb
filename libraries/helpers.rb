@@ -20,6 +20,7 @@ module MariaDBCookbook
     include Chef::Mixin::ShellOut
 
     require 'securerandom'
+    require 'shellwords'
 
     #######
     # Function to execute an SQL statement
@@ -42,9 +43,16 @@ module MariaDBCookbook
       cmd << " -p#{ctrl[:password]}"  if ctrl && ctrl.key?(:password) && !ctrl[:password].nil?
       cmd << " -h #{ctrl[:host]}"     if ctrl && ctrl.key?(:host) && !ctrl[:host].nil? && ctrl[:host] != 'localhost'
       cmd << " -P #{ctrl[:port]}"     if ctrl && ctrl.key?(:port) && !ctrl[:port].nil? && ctrl[:host] != 'localhost'
-      cmd << " -S #{default_socket}"   if ctrl && ctrl.key?(:host) && !ctrl[:host].nil? && ctrl[:host] == 'localhost'
-      cmd << " #{database}"            unless database.nil?
-      cmd << " | grep #{grep_for}"     if grep_for
+      if ctrl && (ctrl[:host].nil? || ctrl[:host] == 'localhost')
+        socket = ctrl[:socket] || (default_socket if ctrl[:host] == 'localhost')
+        cmd << " -S #{Shellwords.escape(socket)}" if socket
+      end
+      if ctrl && ctrl[:use_ssl]
+        cmd << ' --ssl --ssl-verify-server-cert'
+        cmd << " --ssl-ca=#{Shellwords.escape(ctrl[:ssl_ca])}" if ctrl[:ssl_ca]
+      end
+      cmd << " --database=#{Shellwords.escape(database)}" unless database.nil?
+      cmd << " | grep #{grep_for}" if grep_for
       Chef::Log.debug("Executing this command: [#{cmd}]\n")
       cmd
     end
@@ -56,8 +64,9 @@ module MariaDBCookbook
     # This is easiest for 1-field (1-row, 1-col) results, otherwise
     # it will be complex to parse the results.
     def execute_sql(query, db_name, ctrl)
-      cmd = shell_out(sql_command_string(query, db_name, ctrl),
-                      user: 'root')
+      options = { user: 'root' }
+      options[:timeout] = ctrl[:timeout] if ctrl && ctrl[:timeout]
+      cmd = shell_out(sql_command_string(query, db_name, ctrl), **options)
       if cmd.exitstatus != 0
         Chef::Log.fatal("mysql failed executing this SQL statement:\n#{query}")
         Chef::Log.fatal(cmd.stderr)

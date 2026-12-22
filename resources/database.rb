@@ -28,6 +28,16 @@ property :password,      [String, nil], sensitive: true, desired_state: false
 property :encoding, String, default: lazy { default_encoding }
 property :collation, String, default: lazy { default_collation }
 property :sql, String
+property :query_database, String, desired_state: false
+property :query_timeout, Integer, desired_state: false, callbacks: { 'must be positive' => proc { |v| v > 0 } }
+property :use_ssl, [true, false], default: false, desired_state: false
+property :ssl_ca, String, desired_state: false
+
+def database_control
+  ctrl_hash(user, password, host, port, socket).merge(
+    use_ssl: use_ssl || !ssl_ca.nil?, ssl_ca: ssl_ca, timeout: query_timeout
+  )
+end
 
 action :create do
   if current_resource.nil?
@@ -55,36 +65,22 @@ action :drop do
 end
 
 action :query do
-  run_query(new_resource.sql, nil)
+  run_query(new_resource.sql, new_resource.query_database)
 end
 
 load_current_value do
-  ctrl = ctrl_hash(user, password, host, port, socket)
-  query = "SHOW DATABASES LIKE '#{database_name}'"
-  results = execute_sql(query, nil, ctrl).split("\n")
-  current_value_does_not_exist! if results.none?
+  query = "SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 0x#{database_name.unpack1('H*')}"
+  row = parse_mysql_batch_result(execute_sql(query, nil, database_control)).first
+  current_value_does_not_exist! unless row
 
-  results = execute_sql("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '#{database_name}'", nil, ctrl)
-  results.split("\n").each do |row|
-    columns = row.split("\t")
-    if columns.first != 'DEFAULT_CHARACTER_SET_NAME'
-      encoding  columns.first
-      collation columns[1]
-    end
-  end
+  encoding row['DEFAULT_CHARACTER_SET_NAME']
+  collation row['DEFAULT_COLLATION_NAME']
 end
 
 action_class do
   include MariaDBCookbook::Helpers
 
-  def ctrl
-    ctrl_hash(
-      new_resource.user, new_resource.password, new_resource.host, new_resource.port, new_resource.socket
-    )
-  end
-
   def run_query(query, database)
-    Chef::Log.debug("#{@new_resource}: Performing query [#{query}]")
-    execute_sql(query, database, ctrl)
+    execute_sql(query, database, new_resource.database_control)
   end
 end
