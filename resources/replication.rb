@@ -31,12 +31,14 @@ property :master_port,                 Integer,        default: 3306
 property :master_use_gtid,             String,         default: 'No'
 property :master_host,                 String
 property :master_user,                 String
-property :master_connect_retry,        String
+property :master_connect_retry, [String, Integer], coerce: proc { |v| Integer(v.to_s, 10) }, callbacks: { 'must be positive' => proc { |v| v > 0 } }
+property :threads_active, [true, false], desired_state: false
 property :master_log_pos,              Integer
 property :master_log_file,             String
 
 action :add do
   if new_resource.change_master_while_running || !slave_running?
+    configured = false
     converge_if_changed :master_host, :master_port, :master_user, :master_password, :master_use_gtid do
       if new_resource.master_host.nil? || new_resource.master_user.nil? || new_resource.master_password.nil? || new_resource.master_port.nil?
         raise '[ERROR] When adding a slave, you have to define master_host' \
@@ -45,8 +47,8 @@ action :add do
       master_config = { MASTER_HOST: "'#{new_resource.master_host}'", MASTER_PORT: new_resource.master_port,
                         MASTER_USER: "'#{new_resource.master_user}'", MASTER_PASSWORD: "'#{new_resource.master_password}'" }
       if new_resource.master_use_gtid.casecmp('no') == 0 || server_older_than?('10.0.2')
-        Chef::Log.warn('use_gtid requires MariaDB 10.0 or older. Falling back to bin-log.') unless new_resource.master_use_gtid.casecmp('no') == 0
-        if new_resource.master_log_name.nil? || new_resource.master_log_pos.nil?
+        Chef::Log.warn('use_gtid requires MariaDB 10.0.2 or newer. Falling back to bin-log.') unless new_resource.master_use_gtid.casecmp('no') == 0
+        if new_resource.master_log_file.to_s.empty? || new_resource.master_log_pos.nil?
           raise '[ERROR] When adding a slave without GTID, you have to' \
                 'define master_log_file and master_log_pos !'
         end
@@ -55,10 +57,16 @@ action :add do
       else
         master_config[:MASTER_USE_GTID] = new_resource.master_use_gtid
       end
-      slave_was_running = slave_running?
-      stop_slave if slave_running?
-      change_master_to(master_config)
-      start_slave if slave_was_running
+      master_config[:MASTER_CONNECT_RETRY] = new_resource.master_connect_retry if new_resource.master_connect_retry
+      apply_master_settings(master_config)
+      configured = true
+    end
+
+    # A retry-only update must not rewind an existing replica to its original coordinates.
+    if !configured && new_resource.master_connect_retry
+      converge_if_changed :master_connect_retry do
+        apply_master_settings(MASTER_CONNECT_RETRY: new_resource.master_connect_retry)
+      end
     end
   end
 end
@@ -84,25 +92,26 @@ load_current_value do
                       else
                         connection_name
                       end
-  status_query = if master_connection.empty?
-                   'SHOW SLAVE STATUS'
-                 else
-                   "SHOW SLAVE '#{master_connection}' STATUS"
-                 end
-  begin
-    raw_slave_status = execute_sql(status_query, nil, conn_options)
-  rescue
-    current_value_does_not_exist!
-  end
-  current_value_does_not_exist! if raw_slave_status.split("\n").count <= 1
-  slave_status = parse_mysql_batch_result(raw_slave_status)
-  slave_status.each do |row|
-    master_host row['Master_Host']
-    master_port row['Master_Port'].to_i
-    master_user row['Master_User']
-    master_log_file row['Master_Log_File']
-    master_log_pos row['Read_Master_Log_Pos'].to_i
-    master_use_gtid row['Using_Gtid'].nil? ? 'No' : row['Using_Gtid']
+  # A named SHOW SLAVE can fail for a missing channel. Read all channels
+  # instead so a missing row and an actual query failure stay distinct.
+  query = master_connection.empty? ? 'SHOW SLAVE STATUS' : 'SHOW ALL SLAVES STATUS'
+  rows = parse_mysql_batch_result(execute_sql(query, nil, conn_options))
+  row = rows.find { |r| r['Connection_name'].to_s.casecmp?(master_connection) }
+  current_value_does_not_exist! unless row
+
+  master_host row['Master_Host']
+  master_port row['Master_Port'].to_i
+  master_user row['Master_User']
+  master_log_file row['Master_Log_File']
+  master_log_pos row['Read_Master_Log_Pos'].to_i
+  master_use_gtid row['Using_Gtid'] || 'No'
+  master_connect_retry row['Connect_Retry'] if row['Connect_Retry']
+
+  io = row['Slave_IO_Running']
+  sql = row['Slave_SQL_Running']
+  threads_active(io != 'No' || sql != 'No')
+  if threads_active && (io != 'Yes' || sql != 'Yes')
+    Chef::Log.warn("Replication channel #{connection_name} is not fully running (IO=#{io}, SQL=#{sql})")
   end
   master_info_file = if master_connection.empty?
                        "#{data_dir}/master.info"
@@ -139,14 +148,14 @@ action_class do
   end
 
   def slave_running?
-    # Couldn't make status variable work, returns OFF even though slave is running sometimes
-    # replication_query("SHOW STATUS LIKE 'Slave_running'").each { |row| return row['Value'] == 'YES' }
-    slave_status = slave_status?
-    return false unless slave_status
-    slave_status?.each do |row|
-      return row['Slave_IO_Running'] == 'Yes' || row['Slave_SQL_Running'] == 'Yes'
-    end
-    false
+    current_resource && current_resource.threads_active
+  end
+
+  def apply_master_settings(settings)
+    running = slave_running?
+    stop_slave if running
+    change_master_to(settings)
+    start_slave if running
   end
 
   def change_master_to(master_attrs)
@@ -160,20 +169,6 @@ action_class do
       master_settings << "#{attribute}=#{value}"
     end
     replication_query(change_query + master_settings.join(', '))
-  end
-
-  def slave_status?
-    status_query = if server_older_than?('10.0') || new_resource.connection_name == 'default'
-                     'SHOW SLAVE STATUS'
-                   else
-                     "SHOW SLAVE '#{new_resource.connection_name}' STATUS"
-                   end
-    begin
-      slave_status_parsed = parse_mysql_batch_result(replication_query(status_query))
-    rescue
-      return false
-    end
-    slave_status_parsed
   end
 
   def start_slave
