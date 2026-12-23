@@ -19,9 +19,14 @@ Name              | Types             | Description                             
 `database_name`   | String            | the name of the database to manage                           | `name` if not specified                   | no
 `encoding`        | String            |                                                              | `utf8`                                    | no
 `collation`       | String            |                                                              | `utf8_general_ci`                         | no
-`sql`             | String            | Proc # the SQL query to execute                              |                                           | no
+`socket`          | String            | Local Unix socket path                                       | Platform default                          | no
+`use_ssl`         | Boolean           | Request TLS with server certificate verification             | false                                     | no
+`ssl_ca`          | String            | Path to a CA certificate file, enables TLS                   | Client default                            | no
+`query_timeout`   | Integer           | Positive client timeout in seconds per SQL command           | ShellOut default                          | no
+`query_database`  | String            | Database to select for the query action                      | none                                      | no
+`sql`             | String            | The SQL query to execute                                     |                                           | no
 
-When `host` has the value `localhost`, it will try to connect using the Unix socket defined in `node['mariadb']['client']['socket']`, or TCP/IP if no socket is defined.
+For `localhost`, set `socket` to override the platform socket. For TCP connections, set `host` to the server hostname or IP address.
 
 ### Examples
 
@@ -46,4 +51,15 @@ mariadb_database 'flush the privileges' do
 end
 ```
 
-The `query` action will NOT select a database before running the query, nor return the actual results from the SQL query.
+The `query` action selects a database only when you set `query_database`. It does not return query results.
+
+```ruby
+mariadb_database 'refresh reports' do
+  host 'db.example.org'
+  ssl_ca '/etc/mysql/ca.pem'
+  query_timeout 1200
+  query_database 'reports'
+  sql 'CALL refresh_reports()'
+  action :query
+end
+```
