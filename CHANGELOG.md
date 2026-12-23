@@ -7,6 +7,18 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 Standardise files with files in sous-chefs/repo-management
 Standardise files with files in sous-chefs/repo-management
 
+## [6.3.0](https://github.com/sous-chefs/mariadb/compare/v6.2.6...v6.3.0) (2026-12-23)
+
+
+### Features
+
+* configure MariaDB query targets, TLS and timeouts ([#423](https://github.com/sous-chefs/mariadb/issues/423)) ([b74d632](https://github.com/sous-chefs/mariadb/commit/b74d63290574f5b134b05e015a84662e27d3963d))
+
+
+### Bug Fixes
+
+* reconcile replication settings and report partial failures ([#422](https://github.com/sous-chefs/mariadb/issues/422)) ([6079b44](https://github.com/sous-chefs/mariadb/commit/6079b440c533ef9180496cff823da4b55f61cfb3))
+
 ## [6.2.6](https://github.com/sous-chefs/mariadb/compare/v6.2.5...v6.2.6) (2026-12-21)
 
 
