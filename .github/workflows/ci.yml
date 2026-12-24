@@ -22,13 +22,6 @@ jobs:
   integration:
     needs: lint-unit
     runs-on: ubuntu-latest
-    env:
-      # Finish Git maintenance before Chef copies dependency clones.
-      GIT_CONFIG_COUNT: '2'
-      GIT_CONFIG_KEY_0: maintenance.autoDetach
-      GIT_CONFIG_VALUE_0: 'false'
-      GIT_CONFIG_KEY_1: gc.autoDetach
-      GIT_CONFIG_VALUE_1: 'false'
     strategy:
       matrix:
         os:
@@ -91,7 +84,7 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
       - name: Install Chef
-        uses: actionshub/chef-install@6.0.0
+        uses: sous-chefs/.github/.github/actions/install-workstation@v9.0.4
       - name: Install cookbooks
         run: chef install Policyfile.rb
       - name: Unload the runner's MySQL AppArmor profile if present
