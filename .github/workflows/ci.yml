@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   lint-unit:
-    uses: sous-chefs/.github/.github/workflows/lint-unit.yml@v9.0.4
+    uses: sous-chefs/.github/.github/workflows/lint-unit.yml@v9.0.5
     permissions:
       actions: write
       checks: write
@@ -84,7 +84,7 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
       - name: Install Chef
-        uses: sous-chefs/.github/.github/actions/install-workstation@v9.0.4
+        uses: sous-chefs/.github/.github/actions/install-workstation@v9.0.5
       - name: Install cookbooks
         run: chef install Policyfile.rb
       - name: Unload the runner's MySQL AppArmor profile if present
